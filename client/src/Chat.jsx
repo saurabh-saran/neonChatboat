@@ -2,26 +2,38 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Copy, ImagePlus, Mic, Pause, Play, RefreshCw, Send, Square, Trash2, Volume2, X } from 'lucide-react';
 import { api, errorText } from './api';
 import { speak } from './speech';
-import { canTutorListen, canTutorSpeak, listenForTutor, pauseTutorSpeech, resumeTutorSpeech, speakForTutor, stopTutorListening, stopTutorSpeech as cancelTutorSpeech } from './tutorSpeech';
+import { canTutorListen, canTutorSpeak, getTutorDisplayWordRanges, listenForTutor, pauseTutorSpeech, resumeTutorSpeech, speakForTutor, stopTutorListening, stopTutorSpeech as cancelTutorSpeech } from './tutorSpeech';
 const TutorCharacter = lazy(() => import('./TutorCharacter'));
 
 export default function Chat() {
   const [list, setList] = useState([]), [id, setId] = useState(localStorage.getItem('chat') || ''), [messages, setMessages] = useState([]);
   const [text, setText] = useState(''), [file, setFile] = useState(null), [preview, setPreview] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [mic, setMic] = useState(false);
   const [tutorActive, setTutorActive] = useState(false), [tutorState, setTutorState] = useState('idle'), [heard, setHeard] = useState(''), [tutorAnswer, setTutorAnswer] = useState(''), [tutorLanguage, setTutorLanguage] = useState('en-IN'), [paused, setPaused] = useState(false);
-  const end = useRef(), sending = useRef(false), turn = useRef(0);
+  const [activeWord, setActiveWord] = useState(null), [spokenThrough, setSpokenThrough] = useState(-1), [approxWordSync, setApproxWordSync] = useState(false);
+  const end = useRef(), sending = useRef(false), turn = useRef(0), scrollBox = useRef(), wordRefs = useRef(new Map()), lastScrolledWord = useRef(null);
+  const clearHighlight = () => { setActiveWord(null); setSpokenThrough(-1); setApproxWordSync(false); lastScrolledWord.current = null; };
+  const onWordProgress = progress => { setActiveWord(progress.wordIndex); setSpokenThrough(progress.wordIndex - 1); setApproxWordSync(!progress.exact); };
   const fetchError = e => setError(errorText(e));
   const loadList = () => api.get('/conversations').then(r => setList(r.data)).catch(fetchError);
   async function open(next) {
     if (tutorState === 'success') { turn.current++; setTutorState('idle'); }
     if (mic) { stopTutorListening(); setMic(false); setTutorState('idle'); }
-    if (tutorState === 'speaking') { cancelTutorSpeech(); setTutorState('idle'); setPaused(false); }
-    setId(next); localStorage.setItem('chat', next); setError('');
+    if (tutorState === 'speaking' || paused) { cancelTutorSpeech(); setTutorState('idle'); setPaused(false); }
+    clearHighlight(); setId(next); localStorage.setItem('chat', next); setError('');
     try { const data = next ? (await api.get(`/conversations/${next}`)).data : []; setMessages(data); setTutorAnswer(data.filter(message => message.role === 'model').at(-1)?.text || ''); if (next && !data.length) { setId(''); localStorage.removeItem('chat'); } } catch (e) { fetchError(e); }
   }
   useEffect(() => { loadList(); open(id); }, []);
   useEffect(() => () => { turn.current++; stopTutorListening(); cancelTutorSpeech(); }, []);
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [messages, busy]);
+  useEffect(() => {
+    if (activeWord == null || activeWord === lastScrolledWord.current) return;
+    const box = scrollBox.current, target = wordRefs.current.get(activeWord);
+    if (!box || !target) return;
+    lastScrolledWord.current = activeWord;
+    const boxRect = box.getBoundingClientRect(), targetRect = target.getBoundingClientRect(), margin = 34;
+    const delta = targetRect.bottom > boxRect.bottom - margin ? targetRect.bottom - (boxRect.bottom - margin) : targetRect.top < boxRect.top + margin ? targetRect.top - (boxRect.top + margin) : 0;
+    if (delta) box.scrollBy({ top: delta, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [activeWord]);
   useEffect(() => { if (!file) return setPreview(''); const u = URL.createObjectURL(file); setPreview(u); return () => URL.revokeObjectURL(u); }, [file]);
 
   async function send(regenerate, options = {}) {
@@ -44,7 +56,7 @@ export default function Chat() {
       if (options.tutor && requestTurn === turn.current && data.answer) {
         setTutorState('success');
         await new Promise(resolve => setTimeout(resolve, 650));
-        if (requestTurn === turn.current) speakForTutor(data.answer, () => { if (requestTurn === turn.current) { setTutorState('idle'); setPaused(false); } }, () => { if (requestTurn === turn.current) setTutorState('speaking'); });
+        if (requestTurn === turn.current) { clearHighlight(); speakForTutor(data.answer, () => { if (requestTurn === turn.current) { setTutorState('idle'); setPaused(false); setSpokenThrough(getTutorDisplayWordRanges(data.answer).length - 1); setActiveWord(null); } }, () => { if (requestTurn === turn.current) setTutorState('speaking'); }, onWordProgress); }
       }
     } catch (e) { if (!regenerate) setMessages(previous => previous.filter(message => message._id !== pendingId)); fetchError(e); if (options.tutor) setTutorState('error'); }
     finally { sending.current = false; setBusy(false); }
@@ -52,12 +64,12 @@ export default function Chat() {
   const record = () => {
     if (mic) { stopTutorListening(); setMic(false); setTutorState('idle'); setHeard(''); return; }
     if (busy) return;
-    cancelTutorSpeech(); setPaused(false); setTutorActive(true); setTutorState('listening'); setError(''); setHeard(''); setMic(true);
+    cancelTutorSpeech(); clearHighlight(); setPaused(false); setTutorActive(true); setTutorState('listening'); setError(''); setHeard(''); setMic(true);
     listenForTutor({ language: tutorLanguage, onInterim: value => setHeard(value), onText: spoken => { setMic(false); setHeard(spoken); setText(spoken); send(false, { text: spoken, tutor: true }); }, onEnd: () => { setMic(false); setTutorState('idle'); if (!heard.trim()) setError('I didn’t catch that. Tap the microphone and try again.'); }, onError: message => { setMic(false); setTutorState('error'); setError(message); } });
   };
-  const stopTutor = () => { turn.current++; cancelTutorSpeech(); setPaused(false); setTutorState('idle'); };
-  const playMessage = message => { turn.current++; cancelTutorSpeech(); setPaused(false); setTutorState('idle'); speak(message); };
-  const replayTutor = () => { if (!tutorAnswer) return; cancelTutorSpeech(); const replayTurn = ++turn.current; setPaused(false); setTutorState('idle'); speakForTutor(tutorAnswer, () => { if (replayTurn === turn.current) { setTutorState('idle'); setPaused(false); } }, () => { if (replayTurn === turn.current) setTutorState('speaking'); }); };
+  const stopTutor = () => { turn.current++; cancelTutorSpeech(); setPaused(false); setTutorState('idle'); clearHighlight(); };
+  const playMessage = message => { if (tutorActive && message === tutorAnswer) return replayTutor(); turn.current++; cancelTutorSpeech(); clearHighlight(); setPaused(false); setTutorState('idle'); speak(message); };
+  const replayTutor = () => { if (!tutorAnswer) return; cancelTutorSpeech(); clearHighlight(); const replayTurn = ++turn.current; setPaused(false); setTutorState('idle'); speakForTutor(tutorAnswer, () => { if (replayTurn === turn.current) { setTutorState('idle'); setPaused(false); setSpokenThrough(getTutorDisplayWordRanges(tutorAnswer).length - 1); setActiveWord(null); } }, () => { if (replayTurn === turn.current) setTutorState('speaking'); }, onWordProgress); };
   const pauseTutor = () => { pauseTutorSpeech(); setPaused(true); setTutorState('idle'); };
   const resumeTutor = () => { resumeTutorSpeech(); setPaused(false); setTutorState('speaking'); };
   const remove = async () => { try { await api.delete(`/conversations/${id}`); await open(''); loadList(); } catch (e) { fetchError(e); } };
@@ -71,11 +83,12 @@ export default function Chat() {
       {id && <button className="btn" aria-label="Delete chat" disabled={busy} onClick={remove}><Trash2 size={16} /></button>}
     </header>
     {tutorActive && <Suspense fallback={<div className="tutor-stage tutor-loading"><div className="tutor-speech-bubble">Getting your tutor ready…</div></div>}><TutorCharacter state={tutorState} heard={heard} mic={mic} language={tutorLanguage} onLanguage={setTutorLanguage} canListen={canTutorListen} canSpeak={canTutorSpeak} onClose={() => { turn.current++; stopTutorListening(); cancelTutorSpeech(); setMic(false); setTutorActive(false); setTutorState('idle'); setHeard(''); setPaused(false); }} /></Suspense>}
-    <div className="flex-1 overflow-y-auto py-4 space-y-3" aria-live="polite">
+    <div ref={scrollBox} className="flex-1 overflow-y-auto py-4 space-y-3" aria-live="polite">
       {!messages.length && <p className="text-2xl text-center mt-16">Hi! I'm NEON. Ask me anything, and I'll help you.</p>}
       {messages.map((m, i) => <div key={m._id} className={`rounded-3xl p-3 w-fit max-w-[88%] break-words ${m.role === 'user' ? 'chat-user ml-auto' : 'chat-assistant'}`}>
         {m.image?.data && <img alt="Uploaded" className="max-h-48 rounded-2xl mb-2" src={`data:${m.image.mimeType};base64,${m.image.data}`} />}
-        <p className="whitespace-pre-wrap">{m.text}</p>
+        <p className="whitespace-pre-wrap">{tutorActive && m.role === 'model' && m.text === tutorAnswer ? (() => { const ranges = getTutorDisplayWordRanges(m.text); const nodes = []; let cursor = 0; ranges.forEach((range, wordIndex) => { if (range.start > cursor) nodes.push(m.text.slice(cursor, range.start)); const className = wordIndex === activeWord ? 'tutor-word tutor-word-current' : wordIndex <= spokenThrough ? 'tutor-word tutor-word-spoken' : 'tutor-word'; nodes.push(<span key={range.start} ref={node => { if (node) wordRefs.current.set(wordIndex, node); else wordRefs.current.delete(wordIndex); }} className={className}>{m.text.slice(range.start, range.end)}</span>); cursor = range.end; }); if (cursor < m.text.length) nodes.push(m.text.slice(cursor)); return nodes; })() : m.text}</p>
+        {tutorActive && m.role === 'model' && m.text === tutorAnswer && approxWordSync && tutorState === 'speaking' && <span className="word-sync-note">Word highlighting uses approximate timing in this browser.</span>}
         <div className="flex flex-wrap items-center gap-1 text-xs opacity-70 mt-1">
           <time>{new Date(m.createdAt).toLocaleTimeString([], { timeStyle: 'short' })}</time>
           {m.role === 'model' && <>
