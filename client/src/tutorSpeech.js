@@ -1,7 +1,7 @@
 const Recognition = typeof window === 'undefined' ? null : window.SpeechRecognition || window.webkitSpeechRecognition;
 export const canTutorListen = !!Recognition;
 export const canTutorSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
-let recognition, chunks = [], chunkIndex = 0, afterSpeech, onSpeechStart, onWordProgress, wordTimer;
+let recognition, chunks = [], chunkIndex = 0, afterSpeech, onSpeechStart, onWordProgress, onSpeechError, wordTimer;
 
 export function stopTutorListening() {
   if (!recognition) return;
@@ -12,7 +12,7 @@ export function stopTutorListening() {
 function cancelSpeech() {
   if (canTutorSpeak) window.speechSynthesis.cancel();
   clearInterval(wordTimer); clearTimeout(wordTimer); wordTimer = undefined;
-  chunks = []; chunkIndex = 0; afterSpeech = undefined; onSpeechStart = undefined; onWordProgress = undefined;
+  chunks = []; chunkIndex = 0; afterSpeech = undefined; onSpeechStart = undefined; onWordProgress = undefined; onSpeechError = undefined;
 }
 export function listenForTutor({ language = 'en-IN', onText, onInterim, onEnd, onError }) {
   if (!Recognition) return onError('Speech recognition is not supported here. Try Chrome or Edge, or type your question.');
@@ -152,7 +152,7 @@ function chooseVoice(language) {
 }
 function nextChunk() {
   clearInterval(wordTimer); clearTimeout(wordTimer); wordTimer = undefined;
-  if (chunkIndex >= chunks.length) { const done = afterSpeech; chunks = []; afterSpeech = undefined; onSpeechStart = undefined; onWordProgress = undefined; done?.(); return; }
+  if (chunkIndex >= chunks.length) { const done = afterSpeech; chunks = []; afterSpeech = undefined; onSpeechStart = undefined; onWordProgress = undefined; onSpeechError = undefined; done?.(); return; }
   const chunk = chunks[chunkIndex++];
   const utterance = new SpeechSynthesisUtterance(chunk.text);
   const hindi = /[\u0900-\u097f]/.test(utterance.text) || /(^|\s)(namaste|kya|hai|hain|kyun|kaise)(\s|$)/i.test(utterance.text);
@@ -180,13 +180,20 @@ function nextChunk() {
     onWordProgress?.({ wordIndex: index, exact: true });
   };
   utterance.onend = nextChunk;
-  utterance.onerror = event => { clearInterval(wordTimer); if (event.error !== 'canceled' && event.error !== 'interrupted') nextChunk(); };
-  window.speechSynthesis.speak(utterance);
+  utterance.onerror = event => {
+    clearInterval(wordTimer); wordTimer = undefined;
+    if (event.error === 'canceled' || event.error === 'interrupted') return;
+    const failed = onSpeechError;
+    cancelSpeech();
+    failed?.(event.error || 'speech-error');
+  };
+  try { window.speechSynthesis.speak(utterance); }
+  catch { const failed = onSpeechError; cancelSpeech(); failed?.('not-allowed'); }
 }
-export function speakForTutor(displayText, onDone, onStart, onProgress) {
-  if (!canTutorSpeak) return onDone?.();
+export function speakForTutor(displayText, onDone, onStart, onProgress, onError) {
+  if (!canTutorSpeak) { onError?.('unsupported'); return; }
   const speechText = cleanTutorSpeechText(displayText);
-  stopTutorListening(); cancelSpeech(); chunks = splitSpeech(speechText).map(chunk => ({ ...chunk, displayText: String(displayText ?? ''), speechText, words: mapTutorSpeechWordRanges(displayText, speechText).filter(word => word.start >= chunk.start && word.start < chunk.start + chunk.text.length) })); chunkIndex = 0; afterSpeech = onDone; onSpeechStart = onStart; onWordProgress = onProgress;
+  stopTutorListening(); cancelSpeech(); chunks = splitSpeech(speechText).map(chunk => ({ ...chunk, displayText: String(displayText ?? ''), speechText, words: mapTutorSpeechWordRanges(displayText, speechText).filter(word => word.start >= chunk.start && word.start < chunk.start + chunk.text.length) })); chunkIndex = 0; afterSpeech = onDone; onSpeechStart = onStart; onWordProgress = onProgress; onSpeechError = onError;
   if (chunks.length) nextChunk(); else { onSpeechStart = undefined; onDone?.(); }
 }
 export function pauseTutorSpeech() { if (canTutorSpeak) window.speechSynthesis.pause(); }

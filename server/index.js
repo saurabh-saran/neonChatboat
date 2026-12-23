@@ -4,6 +4,7 @@ import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import mongoose from 'mongoose';
 import { GoogleGenAI } from '@google/genai';
+import { calculateQuestion } from './math.js';
 
 const env = process.env;
 let ai;
@@ -33,7 +34,6 @@ For mathematics:
 - Show the calculation step by step.
 - Give a simple real-life example.
 - Clearly highlight the final answer.`;
-
 const Conversation = mongoose.model('Conversation', new mongoose.Schema({ title: String, mode: String }, { timestamps: true }));
 const Message = mongoose.model('Message', new mongoose.Schema({
   conversation: { type: mongoose.Schema.Types.ObjectId, index: true },
@@ -92,7 +92,7 @@ const toContent = m => ({ role: m.role, parts: [
 
 async function reply(req, mode) {
   const { conversationId: id, regenerate } = req.body || {};
-  if (req.body?.tutor !== undefined && typeof req.body.tutor !== 'boolean') throw fail(400, 'Tutor option must be true or false.');
+  if (req.body?.tutor !== undefined && ![true, false, 'true', 'false'].includes(req.body.tutor)) throw fail(400, 'Tutor option must be true or false.');
   const rawText = req.body?.text;
   if (rawText !== undefined && typeof rawText !== 'string') throw fail(400, 'Question must be text.');
   const text = String(rawText || '').trim();
@@ -114,9 +114,30 @@ async function reply(req, mode) {
     user = { role: 'user', text: text || 'Explain this image step by step.' };
     if (req.file) user.image = { data: req.file.buffer.toString('base64'), mimeType: req.file.mimetype };
   }
-  const tutor = mode === 'chat' && req.body?.tutor === true;
+  const tutor = mode === 'chat' && (req.body?.tutor === true || req.body?.tutor === 'true');
   const voice = mode === 'voice' ? ' Your reply is spoken aloud: be brief, plain sentences, no markdown.' : tutor ? ' This answer will also be read aloud. Keep it natural to say aloud while showing the same explanation in text.' : '';
-  const generated = await generate([...history, ...(user ? [user] : [])].map(toContent), (tutor ? TUTOR_PROMPT : PROMPT) + voice);
+  const calculation = user && !user.image ? calculateQuestion(user.text) : null;
+  let generated;
+  if (calculation) {
+    const expression = calculation.displayExpression.replace(/\bsqrt\(/i, '√(');
+    const equation = `${expression} = ${calculation.result}`;
+    let answer = calculation.error ? 'Division by zero is undefined.' : calculation.answerOnly ? calculation.result : equation;
+    if (tutor && !calculation.error && !calculation.answerOnly) {
+      const factors = calculation.expression.match(/^(-?\d+)\*(-?\d+)$/);
+      const second = factors ? Number(factors[2]) : NaN;
+      if (factors && Number.isInteger(second) && Math.abs(second) >= 10 && Math.abs(second) < 100) {
+        const tens = Math.trunc(second / 10) * 10, ones = second - tens;
+        const first = Number(factors[1]);
+        answer = `${equation}. 😊\n\nLet's break it down:\n${factors[1]} × ${factors[2]}\n= ${factors[1]} × (${tens} + ${ones})\n= ${first * tens} + ${first * ones}\n= ${calculation.result}\n\nGreat job! The correct answer is ${calculation.result}.`;
+      } else if (/[\u0900-\u097f]/.test(user.text)) {
+        answer = `${equation}. 😊\n\nबहुत अच्छा! सही उत्तर ${calculation.result} है।`;
+      } else answer = `${equation}. 😊`;
+    }
+    generated = { text: answer, model: 'verified-arithmetic' };
+  } else {
+    const mathGuidance = ' For mathematics, carefully identify the operator and recalculate each numeric step before answering. Treat *, ×, or x between numbers as multiplication, never as currency unless the student mentions money. Keep numbers consistent throughout the answer.';
+    generated = await generate([...history, ...(user ? [user] : [])].map(toContent), (tutor ? TUTOR_PROMPT : PROMPT) + mathGuidance + voice);
+  }
   const answer = generated.text;
   convo ||= await Conversation.create({ title: user.text.slice(0, 60), mode });
   if (old) await old.deleteOne();

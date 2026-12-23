@@ -28,7 +28,7 @@ body {
   font-family: Urbanist, ui-sans-serif, system-ui, sans-serif;
 }
 
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 
 main { min-height: 100dvh; align-content: center; }
 
@@ -177,9 +177,36 @@ main { min-height: 100dvh; align-content: center; }
 
 select.btn { max-width: min(11rem, 42vw); overflow: hidden; text-overflow: ellipsis; }
 
+/* Keep the pre-existing desktop composer children in their original flex layout. */
+.mobile-composer-area { display: contents; }
+.composer-message { display: block; height: 2.5rem; min-height: 2.5rem; max-height: 2.5rem; padding-top: .65rem; resize: none; border: 0; line-height: 1.2; overflow: hidden; }
+.mobile-assistant-option, .assistant-mobile-header { display: none; }
+
 @media (max-width: 767px) {
-  main { align-content: start; }
-  .card { border-radius: 1.2rem; }
+  html, body, #root { width: 100%; height: var(--mobile-viewport-height, 100dvh); min-height: 0; overflow: hidden; }
+  main.app-layout { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-content: stretch; gap: 0; width: 100%; max-width: none; height: var(--mobile-viewport-height, 100dvh); min-height: 0; padding: max(.45rem, env(safe-area-inset-top)) .45rem .35rem; }
+  main.app-layout > .card { width: 100%; height: 100%; min-height: 0; padding: .7rem; border-radius: 1rem; }
+  .assistant-panel { display: none; }
+  .assistant-mobile-overlay { display: flex; position: fixed; z-index: 50; inset: 0; flex-direction: column; width: 100%; height: var(--mobile-viewport-height, 100dvh); min-height: 0; overflow-y: auto; background: var(--panel); animation: assistant-overlay-in .16s ease-out both; }
+  .assistant-mobile-header { display: flex; position: sticky; z-index: 2; top: 0; flex: 0 0 auto; align-items: center; justify-content: space-between; min-height: calc(3.75rem + env(safe-area-inset-top)); padding: max(.55rem, env(safe-area-inset-top)) .8rem .55rem; background: var(--panel); border-bottom: 1px solid var(--border); }
+  .assistant-mobile-identity { display: flex; align-items: center; gap: .55rem; color: var(--ink); font-weight: 750; }
+  .assistant-mobile-avatar { display: grid; width: 2rem; height: 2rem; place-items: center; color: #fff; background: linear-gradient(145deg, #f5cf72, #861923); border-radius: 50%; font-weight: 900; }
+  .assistant-mobile-overlay > .card { flex: 1 0 auto; width: 100%; height: auto; min-height: calc(var(--mobile-viewport-height, 100dvh) - 3.75rem - env(safe-area-inset-top)); padding: 1rem .85rem max(1rem, env(safe-area-inset-bottom)); border: 0; border-radius: 0; box-shadow: none; }
+  .app-layout.assistant-overlay-open > .card { visibility: hidden; }
+  .mobile-composer-area { display: flex; flex: 0 0 auto; flex-direction: column; gap: .4rem; padding: .35rem 0 max(.15rem, env(safe-area-inset-bottom)); background: var(--panel); }
+  .composer { align-items: flex-end; gap: .25rem; min-height: 3.1rem; padding: .25rem; border-radius: 1.35rem; box-shadow: 0 2px 8px rgb(91 28 37 / 7%); }
+  .composer-message { flex: 1 1 auto; width: 0; height: 2.5rem; min-height: 2.5rem; max-height: 7.5rem; padding: .58rem .35rem; overflow-y: auto; line-height: 1.35; overflow-wrap: anywhere; }
+  .composer-tool { flex: 0 0 2.5rem; width: 2.5rem; min-width: 2.5rem; min-height: 2.5rem; padding: .4rem; }
+  .mobile-assistant-option { display: inline-flex; align-self: center; align-items: center; justify-content: center; gap: .42rem; min-height: 2.45rem; margin-top: .05rem; padding: .42rem .9rem; color: var(--brand); background: color-mix(in srgb, var(--gold) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--gold) 38%, var(--border)); border-radius: 999px; box-shadow: 0 2px 7px rgb(91 50 12 / 7%); font-size: .82rem; font-weight: 750; cursor: pointer; animation: assistant-option-enter .25s ease-out both; }
+  .mobile-assistant-option:active { transform: scale(.97); }
+  .mobile-assistant-icon { display: grid; width: 1.6rem; height: 1.6rem; place-items: center; color: #6c1912; background: linear-gradient(145deg, #ffd64f, #efa900); border-radius: 50%; }
+  .app-layout.assistant-overlay-open .mobile-assistant-option { visibility: hidden; }
+  .composer input, .composer textarea { font-size: 16px; }
+  .app-layout .card > header { min-height: 2.7rem; }
+  .app-layout .card > header .btn { min-height: 2.3rem; }
+  .app-layout .card > header select { min-height: 2.3rem; }
+  .app-layout .card > .overflow-y-auto { min-height: 0; overscroll-behavior: contain; }
+  .app-layout .composer-tool, .mobile-assistant-option { touch-action: manipulation; }
   .orb { width: 10rem; height: 10rem; }
   .tutor-stage { grid-template-columns: 112px minmax(0, 1fr); gap: .35rem; min-height: 137px; padding: .4rem; }
   .tutor-visual { width: 112px; height: 127px; transform: scale(.86); transform-origin: center; }
@@ -190,7 +217,11 @@ select.btn { max-width: min(11rem, 42vw); overflow: hidden; text-overflow: ellip
   .tutor-device-note { flex-basis: 100%; }
 }
 
+@keyframes assistant-overlay-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes assistant-option-enter { from { opacity: .6; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
 @media (prefers-reduced-motion: reduce) {
+  .assistant-mobile-overlay, .mobile-assistant-option { animation: none; }
   .tutor-word { transition: none; }
   *, *::before, *::after { scroll-behavior: auto !important; }
 }
