@@ -49,6 +49,7 @@ main { min-height: 100dvh; align-content: center; }
   gap: .55rem;
   letter-spacing: .04em;
 }
+.card h1.brand-title { color: #68251b; }
 
 .brand-title::before {
   width: .65rem;
@@ -219,6 +220,34 @@ select.btn { max-width: min(11rem, 42vw); overflow: hidden; text-overflow: ellip
 
 @keyframes assistant-overlay-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes assistant-option-enter { from { opacity: .6; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (min-width: 1024px) {
+  html, body, #root { width: 100%; height: 100dvh; min-height: 0; overflow: hidden; }
+  main.app-layout.desktop-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(380px, .9fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 1.25rem;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+    align-content: stretch;
+  }
+  main.app-layout.desktop-layout > .card,
+  main.app-layout.desktop-layout > .assistant-panel,
+  main.app-layout.desktop-layout > .assistant-panel > .card {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  main.app-layout.desktop-layout > .assistant-panel { display: flex; }
+  main.app-layout.desktop-layout > .card > .overflow-y-auto { min-height: 0; overscroll-behavior: contain; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .assistant-mobile-overlay, .mobile-assistant-option { animation: none; }

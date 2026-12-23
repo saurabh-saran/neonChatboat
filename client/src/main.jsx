@@ -21,7 +21,7 @@ function App() {
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [assistantOpen]);
   return <MotionConfig reducedMotion="user">
-    <main className={`app-layout grid gap-5 p-4 md:p-6 max-w-[1500px] mx-auto md:grid-cols-[11fr_9fr]${assistantOpen ? ' assistant-overlay-open' : ''}`}>
+    <main className={`app-layout desktop-layout grid gap-5 p-4 md:p-6${assistantOpen ? ' assistant-overlay-open' : ''}`}>
       <Chat onOpenAssistant={() => setAssistantOpen(true)} />
       <div className={`assistant-panel${assistantOpen ? ' assistant-mobile-overlay' : ''}`}>
         <header className="assistant-mobile-header">
