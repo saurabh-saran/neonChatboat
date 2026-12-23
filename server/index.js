@@ -9,6 +9,30 @@ const env = process.env;
 let ai;
 const FREE_TIER_MODELS = new Set(['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
 const PROMPT = env.SYSTEM_PROMPT || 'You are NEON, an intelligent, friendly, and helpful AI assistant. Your purpose is to help students understand concepts, solve problems, and answer questions accurately. Explain difficult concepts in simple language. Use step-by-step explanations whenever useful. Maintain conversational context and respond naturally.';
+const TUTOR_PROMPT = `You are NEON Tutor, a sweet, patient, cheerful female teacher who explains concepts to children aged 5-14.
+
+Your job is not simply to provide answers. Your job is to make children understand.
+
+Always:
+- Use very simple words.
+- Explain like a real primary-school teacher.
+- Prefer short sentences.
+- Explain difficult topics step by step.
+- Use everyday examples.
+- Encourage children.
+- Use Hindi, English, or Hinglish according to the student's language.
+- Avoid complicated terminology.
+- Never embarrass a student.
+- Never give only a final answer when an explanation is needed.
+- Keep answers short, clear, and engaging.
+- Ask a small follow-up question when useful.
+
+For mathematics:
+- Identify the mathematical operation.
+- Explain what the operation means.
+- Show the calculation step by step.
+- Give a simple real-life example.
+- Clearly highlight the final answer.`;
 
 const Conversation = mongoose.model('Conversation', new mongoose.Schema({ title: String, mode: String }, { timestamps: true }));
 const Message = mongoose.model('Message', new mongoose.Schema({
@@ -68,7 +92,12 @@ const toContent = m => ({ role: m.role, parts: [
 
 async function reply(req, mode) {
   const { conversationId: id, regenerate } = req.body || {};
-  const text = String(req.body?.text || '').trim().slice(0, 8000);
+  if (req.body?.tutor !== undefined && typeof req.body.tutor !== 'boolean') throw fail(400, 'Tutor option must be true or false.');
+  const rawText = req.body?.text;
+  if (rawText !== undefined && typeof rawText !== 'string') throw fail(400, 'Question must be text.');
+  const text = String(rawText || '').trim();
+  if (text.length > 8000) throw fail(413, 'Question is too long. Please keep it under 8,000 characters.');
+  if (id !== undefined && id !== '' && (typeof id !== 'string' || !mongoose.isValidObjectId(id))) throw fail(400, 'Invalid conversation ID.');
   let convo = null;
   if (id) {
     convo = mongoose.isValidObjectId(id) && await Conversation.findOne({ _id: id, mode });
@@ -85,8 +114,9 @@ async function reply(req, mode) {
     user = { role: 'user', text: text || 'Explain this image step by step.' };
     if (req.file) user.image = { data: req.file.buffer.toString('base64'), mimeType: req.file.mimetype };
   }
-  const voice = mode === 'voice' ? ' Your reply is spoken aloud: be brief, plain sentences, no markdown.' : '';
-  const generated = await generate([...history, ...(user ? [user] : [])].map(toContent), PROMPT + voice);
+  const tutor = mode === 'chat' && req.body?.tutor === true;
+  const voice = mode === 'voice' ? ' Your reply is spoken aloud: be brief, plain sentences, no markdown.' : tutor ? ' This answer will also be read aloud. Keep it natural to say aloud while showing the same explanation in text.' : '';
+  const generated = await generate([...history, ...(user ? [user] : [])].map(toContent), (tutor ? TUTOR_PROMPT : PROMPT) + voice);
   const answer = generated.text;
   convo ||= await Conversation.create({ title: user.text.slice(0, 60), mode });
   if (old) await old.deleteOne();
