@@ -1,0 +1,1 @@
+{"name":"neon-ai","private":true,"workspaces":["server","client"],"engines":{"node":">=20.19.0"},"scripts":{"dev":"concurrently \"npm run dev -w server\" \"npm run dev -w client\"","build":"npm run build -w client"},"devDependencies":{"concurrently":"^9"}}

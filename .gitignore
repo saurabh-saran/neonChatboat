@@ -1,0 +1,24 @@
+# Dependencies and generated build output
+node_modules/
+**/node_modules/
+dist/
+build/
+
+# Local environment files and credentials
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Deployment tooling and local logs
+.vercel/
+*.log
+npm-debug.log*
+
+# Local OS/editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

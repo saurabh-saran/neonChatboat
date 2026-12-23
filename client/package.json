@@ -1,0 +1,1 @@
+{"name":"client","type":"module","scripts":{"dev":"vite","build":"vite build"},"dependencies":{"axios":"^1","framer-motion":"^12","lucide-react":"^0.500.0","react":"^19","react-dom":"^19"},"devDependencies":{"@tailwindcss/vite":"^4","@vitejs/plugin-react":"^5","tailwindcss":"^4","vite":"^7"}}

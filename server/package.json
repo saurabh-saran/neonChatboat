@@ -1,0 +1,1 @@
+{"name":"server","type":"module","engines":{"node":">=20.19.0"},"scripts":{"dev":"node --env-file=../.env --watch index.js","start":"node index.js"},"dependencies":{"@google/genai":"^1","cors":"^2","express":"^5","express-rate-limit":"^7","mongoose":"^8","multer":"^2"}}
